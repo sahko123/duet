@@ -1,0 +1,18 @@
+{
+  "personal": {
+    "label": "Personal",
+    "expectEmail": "you@example.com",
+    "configDir": "~\\.claude-personal",
+    "accent": "#4A7BD0",
+    "defaultCwd": "~\\Documents\\code",
+    "defaults": { "model": "opus", "effort": "high", "permissionMode": "default" }
+  },
+  "work": {
+    "label": "Work",
+    "expectEmail": "you@work.example",
+    "configDir": "~\\.claude-work",
+    "accent": "#3FA36B",
+    "defaultCwd": "~\\Documents\\work",
+    "defaults": { "model": "opus", "effort": "high", "permissionMode": "default" }
+  }
+}

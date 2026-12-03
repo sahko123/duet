@@ -1,0 +1,95 @@
+# Publishes the installer when master gets a version that hasn't been released yet, so merging a
+# version bump is the whole release. The release (installer, blockmap and latest.yml) is where
+# installed copies of Duet look for updates (package.json "publish"). Only runs when
+# package.json changes, so ordinary pushes don't build an installer.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to create the release and its tag
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is this version new?
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          # A draft left by a failed run doesn't count: the run starts over and fills it in.
+          if [ "$(gh release view "v$v" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
+            echo "v$v is already released; nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - if: steps.version.outputs.new == 'true'
+        name: Install
+        run: npm ci
+
+      - if: steps.version.outputs.new == 'true'
+        name: Typecheck
+        run: npm run typecheck
+
+      - if: steps.version.outputs.new == 'true'
+        name: Tag the commit being released (the release attaches to it)
+        shell: bash
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then exit 0; fi
+          git tag "$tag"
+          git push origin "$tag"
+
+      # electron-builder uploads into this draft. Left to make the release itself, its publishers
+      # race and make two releases for one tag. The draft also keeps latest.yml hidden from
+      # installed copies until the installer it names is uploaded too.
+      - if: steps.version.outputs.new == 'true'
+        name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --draft --verify-tag --title "Duet ${{ steps.version.outputs.version }}" --generate-notes
+
+      - if: steps.version.outputs.new == 'true'
+        name: Build and upload the installer
+        run: npm run release
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - if: steps.version.outputs.new == 'true'
+        name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          assets=$(gh release view "$tag" --json assets -q '.assets[].name')
+          for want in latest.yml "Duet-Setup-${{ steps.version.outputs.version }}.exe" "Duet-Setup-${{ steps.version.outputs.version }}.exe.blockmap"; do
+            grep -qxF "$want" <<< "$assets" || { echo "::error::$want was not uploaded"; exit 1; }
+          done
+          gh release edit "$tag" --draft=false --latest

@@ -1,0 +1,8 @@
+# Keeps the workflows' actions current. npm packages are pinned on purpose and upgraded by
+# hand (the SDK especially: see UPGRADING.md), so Dependabot leaves them alone.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -1,0 +1,59 @@
+# Checks every push and pull request: types, a full build, and the headless checks that need
+# no Claude account (the self-test and the other scripts/ checks sign in, so they stay manual;
+# see UPGRADING.md). Windows only: Duet is a Windows app, the SDK ships a per-platform binary,
+# and the folder checks test Windows paths.
+name: CI
+
+# Branches are checked through their pull request; pushes to master are checked themselves.
+# (Both on every push would run each check twice, and Windows minutes count double.)
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md", "Dual-Account Claude Client*"]
+  pull_request:
+    paths-ignore: ["**.md", "Dual-Account Claude Client*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Guardrails (settings audit, no credential handling, client identity)
+        run: npm run guardrails
+
+      - name: Folders (history follows moved and renamed projects)
+        run: npm run folders
+
+      - name: Word reader
+        run: npm run docx
+
+      - name: Which chat made a file (turn galleries)
+        run: npm run file-owner
+
+      - name: Presets (instructions sent ahead of a message)
+        run: npm run presets

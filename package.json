@@ -1,0 +1,108 @@
+{
+  "name": "duet",
+  "version": "0.2.4",
+  "private": true,
+  "description": "Personal dual-account desktop client over the Claude Agent SDK",
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
+    "doctor": "tsx scripts/doctor.ts",
+    "login": "tsx scripts/login.ts",
+    "account": "tsx scripts/account.ts",
+    "concurrent": "tsx scripts/concurrent.ts",
+    "apikey-takeover": "tsx scripts/apikey-takeover.ts",
+    "guardrails": "tsx scripts/guardrails.ts",
+    "folders": "tsx scripts/folders.ts",
+    "file-owner": "tsx scripts/file-owner.ts",
+    "presets": "tsx scripts/presets.ts",
+    "user-input": "tsx scripts/user-input.ts",
+    "attachments": "tsx scripts/attachments.ts",
+    "docx": "tsx scripts/docx.ts",
+    "rewind": "tsx scripts/rewind.ts",
+    "activity": "tsx scripts/activity.ts",
+    "mcp": "tsx scripts/mcp.ts",
+    "mcp-elicit": "tsx scripts/mcp-elicit.ts",
+    "dist": "electron-vite build && electron-builder --win nsis --x64",
+    "release": "electron-vite build && electron-builder --win nsis --x64 --publish always",
+    "make-icon": "python build/make-icon.py"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.300",
+    "electron-updater": "6.8.12",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "44.5.1",
+    "electron-builder": "26.17.0",
+    "electron-vite": "5.0.0",
+    "mermaid": "12.1.0",
+    "rehype-highlight": "7.0.2",
+    "rehype-katex": "7.0.1",
+    "remark-math": "6.0.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "7.3.7"
+  },
+  "main": "out/main/index.js",
+  "author": "Alex",
+  "build": {
+    "appId": "io.github.sahko123.duet",
+    "productName": "Duet",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sahko123",
+        "repo": "duet",
+        "releaseType": "release"
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "profiles.json",
+        "to": "profiles.json"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "guid": "898b803c-0bd7-5a9d-9823-ba5087855dee",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Duet",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  }
+}
