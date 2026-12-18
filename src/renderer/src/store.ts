@@ -48,6 +48,7 @@ export const projectOf = (c: ChatView) => (c.kind === "chat" ? "Chats" : (c.proj
 export interface State {
   ready: boolean;
   appName: string;
+  appVersion: string;
   profiles: ProfileView[];
   status: Partial<Record<ProfileId, ProfileStatusView>>;
   models: Partial<Record<ProfileId, ModelOption[]>>;
@@ -142,6 +143,7 @@ function moveToPane(s: State, chatId: string, pane: Pane): State {
 export const initialState: State = {
   ready: false,
   appName: "",
+  appVersion: "",
   profiles: [],
   status: {},
   models: {},
@@ -330,6 +332,7 @@ export function reducer(s: State, a: Action): State {
         ...s,
         ready: true,
         appName: snap.appName,
+        appVersion: snap.appVersion,
         profiles: snap.profiles,
         status: Object.fromEntries(snap.status.map((x) => [x.profileId, x])),
         models: snap.models,

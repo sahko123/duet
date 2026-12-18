@@ -7,7 +7,7 @@ import type { SessionManager } from "../core/sessionManager.js";
 import {
   invokeChannel,
   type AppSnapshot, type ChatKind, type ContextDetail, type DuetApi, type Effort, type MainEvent, type MissingFolder, type Mode, type OpenResult,
-  type AttachmentView, type ImageRef, type LocalApi, type PermissionAnswer, type PresetUse, type ProfileId, type StageResult, type ProfileView, type QuestionChoice, type Result, type Settings,
+  type AttachmentView, type ImageRef, type LocalApi, type PermissionAnswer, type PresetUse, type ProfileId, type StageResult, type ProfileView, type QuestionChoice, type Result, type Settings, type UpdateCheck,
 } from "../shared/ipc.js";
 import { withTimeout } from "../core/timeout.js";
 import { isHexColor } from "../shared/helpers.js";
@@ -48,6 +48,8 @@ export interface IpcContext {
   updateReady: () => string | undefined;
   /** Shuts down like a quit, then installs the downloaded update; false if there isn't one. */
   installUpdate: () => boolean;
+  /** Checks for a newer version now (Settings' button). */
+  checkForUpdates: () => Promise<UpdateCheck>;
 }
 
 type Channel = Exclude<keyof DuetApi, LocalApi>;
@@ -132,6 +134,7 @@ const ON_ERROR: { [K in Channel]?: (error: string) => Awaited<ReturnType<DuetApi
   setFastMode: fail,
   renameChat: fail,
   setFolderColor: fail,
+  checkForUpdates: (error) => ({ state: "error", error }),
   login: fail,
   openExternal: fail,
   listCommands: () => [],
@@ -206,6 +209,7 @@ export function createHandlers(c: IpcContext): Handlers {
     async getState(): Promise<AppSnapshot> {
       return {
         appName: c.appName,
+        appVersion: app.getVersion(),
         profiles: c.profileViews(),
         status: profiles.all().map((p) => accounts.statusView(profiles.getStatus(p.id))),
         models: accounts.models(),
@@ -218,6 +222,10 @@ export function createHandlers(c: IpcContext): Handlers {
 
     async installUpdate() {
       return c.installUpdate() ? OK : fail("No update has been downloaded.");
+    },
+
+    async checkForUpdates() {
+      return c.checkForUpdates();
     },
 
     async openChat(profileId, req) {

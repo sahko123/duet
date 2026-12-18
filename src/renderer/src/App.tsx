@@ -604,7 +604,13 @@ export function App() {
         <span className="settings-anchor">
           <button aria-label="Settings" onClick={(e) => (e.stopPropagation(), setShowSettings((v) => !v))}>⚙</button>
           {showSettings && (
-            <SettingsPanel settings={state.settings} onChange={(settings) => dispatch({ type: "settings", settings })} onClose={() => setShowSettings(false)} />
+            <SettingsPanel
+              settings={state.settings}
+              version={state.appVersion}
+              updateReady={state.updateReady}
+              onChange={(settings) => dispatch({ type: "settings", settings })}
+              onClose={() => setShowSettings(false)}
+            />
           )}
         </span>
       </TopBar>

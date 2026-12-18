@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { inDuetWorktree } from "../../shared/helpers";
-import type { HistoryItem, OpenRequest, ProfileId, ProfileView, SearchHit, Settings } from "../../shared/ipc";
+import type { HistoryItem, OpenRequest, ProfileId, ProfileView, SearchHit, Settings, UpdateCheck } from "../../shared/ipc";
 import { sameFolderRequest } from "./NewChat";
 
 function ago(ms: number): string {
@@ -223,7 +223,53 @@ function NumberSetting(props: { value: number; min: number; max: number; onCommi
   );
 }
 
-export function SettingsPanel(props: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
+/** This copy's version, and a check for a newer one on demand instead of waiting for the timed check. */
+function UpdateRow(props: { version: string; ready?: string }) {
+  const [checking, setChecking] = useState(false);
+  const [found, setFound] = useState<UpdateCheck>();
+  const check = async () => {
+    setChecking(true);
+    try {
+      setFound(await window.duet.checkForUpdates());
+    } catch (err) {
+      setFound({ state: "error", error: (err as Error).message });
+    } finally {
+      setChecking(false);
+    }
+  };
+  // The banner's version once the download is in, even if the check said "downloading".
+  const ready = props.ready ?? (found?.state === "ready" ? found.version : undefined);
+  const note = checking
+    ? "Checking…"
+    : ready
+      ? `Duet ${ready} is ready: Restart to update in the banner, or it installs when you quit.`
+      : found?.state === "latest"
+        ? "This is the latest version."
+        : found?.state === "downloading"
+          ? `Downloading Duet ${found.version}. When it's in, a banner offers Restart to update.`
+          : found?.state === "off"
+            ? "Only the installed app updates itself."
+            : found?.state === "error"
+              ? `Couldn't reach GitHub's releases (${found.error}). Duet also checks by itself every few hours.`
+              : undefined;
+  return (
+    <div className="update-row">
+      <div className="row">
+        <span>Duet {props.version}</span>
+        <button className="small" disabled={checking} onClick={() => void check()}>
+          Check for updates
+        </button>
+      </div>
+      {note && (
+        <div className={`small-text ${found?.state === "error" && !checking ? "update-error" : "muted"}`} role="status">
+          {note}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SettingsPanel(props: { settings: Settings; version: string; updateReady?: string; onChange: (s: Settings) => void; onClose: () => void }) {
   const { settings } = props;
   const [error, setError] = useState<string>();
   const update = async (patch: Partial<Settings>) => {
@@ -269,6 +315,7 @@ export function SettingsPanel(props: { settings: Settings; onChange: (s: Setting
         <span className="muted">≈ 215 MB each</span>
       </label>
       {error && <div className="modal-error">Couldn't save settings: {error}</div>}
+      <UpdateRow version={props.version} ready={props.updateReady} />
       <div className="popover-actions"><button onClick={props.onClose}>Close</button></div>
     </div>
   );
