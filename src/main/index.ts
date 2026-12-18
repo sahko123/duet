@@ -14,6 +14,7 @@ import { Accounts } from "./accounts.js";
 import { Attachments } from "./attachments.js";
 import { Artifacts, registerArtifactScheme } from "./artifacts.js";
 import { ChatRegistry, type ChatRecord, type NotifyKind } from "./chats.js";
+import { FolderColors } from "./folderColors.js";
 import { createHandlers, registerIpc } from "./ipcHandlers.js";
 import { Projects } from "./projects.js";
 import { resetSmokeData, runSmoke, seedSmokeChat, smokeTarget } from "./smoke.js";
@@ -74,6 +75,8 @@ function emit(event: MainEvent): void {
 
 const accounts = new Accounts(profiles, emit);
 const store = new Store(app.getPath("userData"));
+// Tab colours per project folder. In the data folder like the rest, so updates keep them.
+const folderColors = new FolderColors(join(app.getPath("userData"), "folder-colors.json"));
 const updater = new Updater((version) => emit({ type: "updateReady", version }));
 const sessions = new SessionManager(profiles, accounts.helpers, { allowBypass: store.prefs.settings.allowBypass });
 
@@ -166,6 +169,7 @@ const chats = new ChatRegistry({
     emit({ type: "profiles", profiles: profileViews() });
   },
   settings: () => store.prefs.settings,
+  folderColor: (home) => folderColors.shown(home, store.prefs.settings.autoFolderColors, () => chats.homes()),
   allowFile: (path) => attachments.allow(path),
 });
 
@@ -174,12 +178,15 @@ const projects = new Projects({
   profiles,
   chatsRoot: join(app.getPath("userData"), "chats"),
   profilesChanged: () => emit({ type: "profiles", profiles: profileViews() }),
+  folderMoved: (from, to) => folderColors.moveFolder(from, to),
 });
 
 if (SMOKE) seedSmokeChat(app.getPath("userData"), profiles.all()[0]!.id);
 chats.restore(store.loadChats());
-// Cards saved before project names existed get theirs now.
-for (const r of chats.all()) if (r.kind === "code" && !r.project) void projects.name(r.cwd).then((name) => chats.setProject(r, name));
+// Cards saved before project names or tab colours existed get their project now (a name they had stays).
+for (const r of chats.all()) {
+  if (r.kind === "code" && (!r.project || !r.home)) void projects.of(r.cwd).then((p) => chats.setProject(r, { name: r.project ?? p.name, home: p.home }));
+}
 
 registerIpc(
   createHandlers({
@@ -192,6 +199,7 @@ registerIpc(
     chats,
     accounts,
     projects,
+    folderColors,
     attachments,
     artifacts,
     emit,
@@ -275,6 +283,7 @@ function quit(): Promise<void> {
     } catch (err) {
       console.error("[quit] shutting chats down:", err);
     }
+    folderColors.flush();
     await accounts.stopAll().catch((err) => console.error("[quit] stopping accounts:", err));
   })();
   return shutdown;

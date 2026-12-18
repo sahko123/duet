@@ -3,9 +3,10 @@ import type { EffortLevel, PermissionMode } from "@anthropic-ai/claude-agent-sdk
 import type { ProfileManager } from "../core/profileManager.js";
 import type { UserContent } from "../core/inputQueue.js";
 import type { ChatSession, SessionManager } from "../core/sessionManager.js";
-import type { CardState, ChatEvent, ChatKind, ChatView, ContextView, Defaults, MainEvent, Mode, PermissionView, ProfileId, Settings } from "../shared/ipc.js";
+import type { CardState, ChatEvent, ChatKind, ChatView, ContextView, Defaults, FolderColorView, MainEvent, Mode, PermissionView, ProfileId, Settings } from "../shared/ipc.js";
 import { withTimeout } from "../core/timeout.js";
 import { isUnder, likelyProject, samePath, swapPrefix } from "./folders.js";
+import type { ProjectOf } from "./projects.js";
 import type { SavedChat, Store } from "./store.js";
 import { permissionView, Translator } from "./translate.js";
 import { claimOf } from "./fileOwner.js";
@@ -26,6 +27,11 @@ export interface ChatRecord {
   profileId: ProfileId;
   kind: ChatKind;
   project?: string;
+  /**
+   * Project chats: the folder whose colour the tab shows, shared with every chat in the same
+   * project (its git repo's main checkout, else its own folder). Unknown until first worked out.
+   */
+  home?: string;
   sessionId?: string;
   cwd: string;
   title: string;
@@ -68,6 +74,8 @@ interface Deps {
   defaults: (id: ProfileId) => Defaults;
   remember: (id: ProfileId, patch: Partial<Defaults>) => void;
   settings: () => Settings;
+  /** The colour a project folder's tabs show, if any. */
+  folderColor: (home: string) => FolderColorView | undefined;
   /** Lets the renderer open or reveal a file it has been shown. */
   allowFile: (path: string) => void;
 }
@@ -158,11 +166,17 @@ export class ChatRegistry {
       context: r.context,
       // Gone again (deleted, or moved by hand): nothing to offer.
       folderHint: r.folderHint && existsSync(r.folderHint) ? r.folderHint : undefined,
+      folderColor: r.kind === "code" && r.home ? this.d.folderColor(r.home) : undefined,
     };
   }
 
   views(): ChatView[] {
     return this.all().map((r) => this.view(r));
+  }
+
+  /** The project folders of the open project chats whose folder is known. */
+  homes(): string[] {
+    return this.all().flatMap((r) => (r.kind === "code" && r.home ? [r.home] : []));
   }
 
   /** Project chats working in `folder` or anywhere inside it. */
@@ -209,6 +223,7 @@ export class ChatRegistry {
         preview: typeof s.preview === "string" ? s.preview : "",
         lastActive: typeof s.lastActive === "number" ? s.lastActive : 0,
         context: savedContext(s.context),
+        home: typeof s.home === "string" ? s.home : undefined,
         folderHint: typeof s.folderHint === "string" ? s.folderHint : undefined,
         moved: validMove(s.moved) ? { from: s.moved.from, to: s.moved.to } : undefined,
         titled: true,
@@ -219,14 +234,15 @@ export class ChatRegistry {
   }
 
   /** A new card with a live process. */
-  create(profileId: ProfileId, cwd: string, opts: { resume?: string; title?: string; kind?: ChatKind; project?: string } = {}): ChatRecord {
+  create(profileId: ProfileId, cwd: string, opts: { resume?: string; title?: string; kind?: ChatKind; project?: ProjectOf } = {}): ChatRecord {
     const defaults = this.d.defaults(profileId);
     const kind = opts.kind ?? "code";
     const rec: ChatRecord = {
       chatId: crypto.randomUUID(),
       profileId,
       kind,
-      project: kind === "code" ? opts.project : undefined,
+      project: kind === "code" ? opts.project?.name : undefined,
+      home: kind === "code" ? opts.project?.home : undefined,
       sessionId: opts.resume,
       cwd,
       title: opts.title ?? "New chat",
@@ -251,10 +267,11 @@ export class ChatRegistry {
    * The chat now works in `to`; its history has already moved there. It must be asleep. Claude
    * is told with the next message (see takeMoved): its idea of the folder came from the old one.
    */
-  relocate(rec: ChatRecord, to: string, project: string): void {
+  relocate(rec: ChatRecord, to: string, project: ProjectOf): void {
     const from = rec.moved?.from ?? rec.cwd; // moved twice before a message: Claude still knows the first
     rec.cwd = to;
-    rec.project = project;
+    rec.project = project.name;
+    rec.home = project.home; // another folder's chat now: its tab takes that folder's colour
     rec.folderHint = undefined;
     rec.moved = rec.sessionId && !samePath(from, to) ? { from, to } : undefined; // a new chat just starts there
     rec.context = undefined; // other CLAUDE.md files and settings now: measured again when it starts
@@ -439,6 +456,7 @@ export class ChatRegistry {
     const moved = this.under(from);
     for (const rec of moved) {
       rec.cwd = swapPrefix(rec.cwd, from, to);
+      if (rec.home && isUnder(rec.home, from)) rec.home = swapPrefix(rec.home, from, to);
       if (rec.folderHint && isUnder(rec.folderHint, from)) rec.folderHint = swapPrefix(rec.folderHint, from, to);
       if (rec.moved && isUnder(rec.moved.to, from)) rec.moved = { ...rec.moved, to: swapPrefix(rec.moved.to, from, to) };
       this.changed(rec);
@@ -446,9 +464,18 @@ export class ChatRegistry {
     return moved;
   }
 
-  setProject(rec: ChatRecord, project: string): void {
-    rec.project = project;
+  setProject(rec: ChatRecord, project: ProjectOf): void {
+    if (rec.project === project.name && rec.home === project.home) return;
+    rec.project = project.name;
+    rec.home = project.home;
     this.changed(rec);
+  }
+
+  /** A folder's colour changed (every folder's, with none given): its chats' tabs show it. */
+  recolor(home?: string): void {
+    for (const r of this.all()) {
+      if (r.kind === "code" && r.home && (!home || samePath(r.home, home))) this.d.emit({ type: "chatUpdated", chat: this.view(r) });
+    }
   }
 
   noteFirstPrompt(rec: ChatRecord, text: string): void {
@@ -653,6 +680,7 @@ export class ChatRegistry {
       profileId: r.profileId,
       kind: r.kind,
       project: r.project,
+      home: r.home,
       sessionId: r.sessionId,
       cwd: r.cwd,
       title: r.title,

@@ -32,7 +32,7 @@ export interface TestHooks {
 
 export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise<void> {
   const stageEnv = process.env.DUET_SELFTEST_STAGE;
-  const stage = stageEnv === "exit" || stageEnv === "checks" || stageEnv === "logout" || stageEnv === "chats" || stageEnv === "thinking" || stageEnv === "newchat" || stageEnv === "input" || stageEnv === "files" || stageEnv === "render" || stageEnv === "rewind" || stageEnv === "activity" || stageEnv === "search" || stageEnv === "mcp" || stageEnv === "artifacts" || stageEnv === "split" || stageEnv === "images" || stageEnv === "move" ? stageEnv : stageEnv === "2" ? 2 : 1;
+  const stage = stageEnv === "exit" || stageEnv === "checks" || stageEnv === "logout" || stageEnv === "chats" || stageEnv === "thinking" || stageEnv === "newchat" || stageEnv === "input" || stageEnv === "files" || stageEnv === "render" || stageEnv === "rewind" || stageEnv === "activity" || stageEnv === "search" || stageEnv === "mcp" || stageEnv === "artifacts" || stageEnv === "split" || stageEnv === "images" || stageEnv === "move" || stageEnv === "colours" ? stageEnv : stageEnv === "2" ? 2 : 1;
   const out = join(app.getAppPath(), ".selftest", "results");
   mkdirSync(out, { recursive: true });
   const log: string[] = [];
@@ -2110,8 +2110,143 @@ export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise
     }
   }
 
+  // Tab colours: a colour picked from a tab's menu colours every tab in its project folder (a
+  // subfolder's and a worktree's too) and no other; automatic colours, None and Auto; a bypass tab
+  // keeping its red edge; the colour following the folder when it's renamed, and a new chat there
+  // showing it at once. No turns are sent, and only the second account is used (a second chat in
+  // a folder already open makes the worktree), so it runs with the first signed out.
+  async function runColours() {
+    await closeAll();
+    await js(`window.duet.setSettings({ maxLiveChats: 10, autoFolderColors: false, allowBypass: false })`);
+    // Outside any git checkout (.selftest is inside this repo's), so the plain folder is its own project.
+    const container = join(app.getPath("temp"), `duet-colours-${Date.now()}`);
+    const repo = join(container, "repo");
+    const other = join(container, "other");
+    mkdirSync(join(repo, "sub"), { recursive: true });
+    mkdirSync(other, { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+    git("init", "-q");
+    git("-c", "user.name=Duet", "-c", "user.email=duet@example.com", "commit", "-q", "--allow-empty", "-m", "first");
+    const TEAL = "#12b886";
+    const open = async (id: string, cwd: string, onConflict?: "worktree" | "proceed") => {
+      const r = await js<{ chat?: { chatId: string; cwd: string } }>(`window.duet.openChat(${JSON.stringify(id)}, ${JSON.stringify({ kind: "code", cwd, onConflict })})`);
+      if (!r?.chat) throw new Error(`couldn't open a chat in ${cwd}: ${JSON.stringify(r)}`);
+      return r.chat.chatId;
+    };
+    const tab = (id: string) => `document.querySelector('.tab[data-chat-id="${id}"]')`;
+    const colorOf = (id: string) => `(${tab(id)}?.style.getPropertyValue('--folder') ?? '')`;
+    const all = (ids: string[], color: string) => ids.map((id) => `${colorOf(id)} === '${color}'`).join(" && ");
+    const menuOn = async (id: string) => {
+      await js(`(() => {
+        const t = ${tab(id)}; const r = t.getBoundingClientRect();
+        t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.bottom - 4 }));
+        return true;
+      })()`);
+      await waitFor("the tab menu opens with its colours", `!!document.querySelector('.context-menu .folder-colors')`, 5_000);
+    };
+    const pick = (color: string) => click(`document.querySelector('.context-menu [data-color="${color}"]')`);
+    const escape = () => js(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true)`);
+    try {
+      const a = await open(WORK, repo);
+      const b = await open(WORK, join(repo, "sub"));
+      const c = await open(WORK, other);
+      const d = await open(WORK, repo, "worktree");
+      const opened = (await js<{ chats: { chatId: string; cwd: string }[] }>(`window.duet.getState()`)).chats;
+      say(`worktree chat in ${opened.find((x) => x.chatId === d)?.cwd}`);
+      await waitFor("four tabs", `${tabs}.length === 4`, 30_000);
+      await check("no tab is coloured before a colour is picked", `!document.querySelector('.tab.coloured')`);
+
+      // ---- Picking a colour ----
+      await menuOn(a);
+      await check("the tab menu still starts with New chat", `!!document.querySelector('.context-menu button > span')?.textContent.startsWith('New ')`);
+      await check("the colour row names the project", `document.querySelector('.folder-colors-head span')?.textContent === 'Colour for repo'`);
+      await check("there's no Auto while automatic colours are off", `!document.querySelector('.context-menu [data-color="auto"]')`);
+      await check("None is marked", `!!document.querySelector('.context-menu [data-color="none"]')?.classList.contains('on')`);
+      await shot("colours-menu");
+      await pick(TEAL);
+      await waitFor("the repo's tabs turn teal (its subfolder's and its worktree's too)", `!document.querySelector('.context-menu') && ${all([a, b, d], TEAL)}`, 5_000);
+      await check("the other folder's tab doesn't", `${colorOf(c)} === '' && !${tab(c)}.classList.contains('coloured')`);
+      const saved = JSON.parse(readFileSync(join(app.getPath("userData"), "folder-colors.json"), "utf8")) as { picked: Record<string, string> };
+      if (!Object.entries(saved.picked).some(([k, v]) => k.endsWith("\\repo") && v === TEAL)) throw new Error(`folder-colors.json has ${JSON.stringify(saved)}`);
+      say("ok: saved for the folder in folder-colors.json");
+      await menuOn(b);
+      await check("the subfolder's menu marks the colour picked", `!!document.querySelector('.context-menu [data-color="${TEAL}"]')?.classList.contains('on')`);
+      await escape();
+      await click(tab(b));
+      await waitFor("a coloured tab opens", `${tab(b)}.classList.contains('active') && !!document.querySelector('.chat')`, 10_000);
+      await shot("colours-picked");
+      await view("Overview");
+      await waitFor(
+        "the overview's cards for the folder carry its colour",
+        `[...document.querySelectorAll('.card-strip')].filter(s => getComputedStyle(s).backgroundColor === 'rgb(18, 184, 134)').length === 3`,
+        5_000,
+      );
+      await shot("colours-overview");
+      await view("Tabs");
+
+      // ---- Automatic colours, from the Settings checkbox ----
+      const autoBox = `[...document.querySelectorAll('.popover label')].find(l => l.textContent.includes('a colour automatically'))`;
+      await click(`document.querySelector('button[aria-label="Settings"]')`);
+      await waitFor("settings open with the automatic colours checkbox", `!!${autoBox}`, 5_000);
+      await click(`${autoBox}.querySelector('input')`);
+      await waitFor("automatic colours: the other folder gets one of its own", `${colorOf(c)} !== '' && ${colorOf(c)} !== '${TEAL}'`, 5_000);
+      await click(`document.querySelector('button[aria-label="Settings"]')`);
+      await check("the picked colour stays", all([a, b, d], TEAL));
+      const auto = await js<string>(colorOf(c));
+      await shot("colours-auto");
+      await menuOn(c);
+      await check("its menu marks Auto", `!!document.querySelector('.context-menu [data-color="auto"]')?.classList.contains('on')`);
+      await pick("none");
+      await waitFor("None takes its colour away", `${colorOf(c)} === ''`, 5_000);
+      await menuOn(c);
+      await pick("auto");
+      await waitFor("Auto gives it the same colour back", `${colorOf(c)} === '${auto}'`, 5_000);
+      await js(`window.duet.setSettings({ autoFolderColors: false })`);
+      await waitFor("automatic colours off: only the picked one stays", `${colorOf(c)} === '' && ${all([a, b, d], TEAL)}`, 5_000);
+
+      // ---- Bypass keeps its red edge ----
+      await js(`window.duet.setSettings({ allowBypass: true })`);
+      const bypassed = await js<{ ok: boolean; error?: string }>(`window.duet.setPermissionMode(${JSON.stringify(a)}, 'bypassPermissions')`);
+      if (!bypassed.ok) throw new Error(`couldn't switch to bypass: ${bypassed.error}`);
+      await waitFor(
+        "a bypass tab keeps its red top edge, with the folder's tint",
+        `(() => {
+          const t = ${tab(a)}; if (!t?.classList.contains('bypass')) return false;
+          const probe = document.createElement('div'); probe.style.color = 'var(--red)'; document.body.append(probe);
+          const red = getComputedStyle(probe).color; probe.remove();
+          return getComputedStyle(t).borderTopColor === red && t.classList.contains('coloured');
+        })()`,
+        10_000,
+      );
+      await js(`window.duet.setSettings({ allowBypass: false })`);
+      await waitFor("out of bypass, the edge is the folder's again", `!${tab(a)}.classList.contains('bypass')`, 10_000);
+
+      // ---- The colour follows the folder ----
+      const renamed = await js<{ ok: boolean; error?: string }>(`window.duet.renameProjectFolder(${JSON.stringify(a)}, 'repo-renamed')`);
+      if (!renamed?.ok) throw new Error(`couldn't rename the folder: ${JSON.stringify(renamed)}`);
+      await waitFor("renamed, the folder's tabs keep its colour (the worktree's too)", all([a, b, d], TEAL), 30_000);
+      await menuOn(a);
+      await check("the colour row has the new name", `document.querySelector('.folder-colors-head span')?.textContent === 'Colour for repo-renamed'`);
+      await escape();
+      const e = await open(WORK, join(container, "repo-renamed"), "proceed");
+      await waitFor("a new chat in the folder shows its colour at once", all([e], TEAL), 10_000);
+      await shot("colours-renamed");
+      say("PASS colours");
+    } finally {
+      await js(`window.duet.setSettings({ autoFolderColors: false, allowBypass: false })`).catch(() => {});
+      await closeAll().catch(() => {});
+      await sleep(1500);
+      try {
+        rmSync(container, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+      } catch (err) {
+        say(`note: couldn't remove ${container}: ${(err as Error).message}`);
+      }
+    }
+  }
+
   try {
-    await waitFor("both accounts signed in", `(() => { const e = [...document.querySelectorAll('.account-email')]; return e.length === 2 && e.every(x => x.textContent.includes('@')); })()`);
+    if (stage === "colours") await waitFor("the second account signed in", `!![...document.querySelectorAll('.account-email')].at(-1)?.textContent.includes('@')`);
+    else await waitFor("both accounts signed in", `(() => { const e = [...document.querySelectorAll('.account-email')]; return e.length === 2 && e.every(x => x.textContent.includes('@')); })()`);
 
     if (stage === "exit") {
       await runExitTask();
@@ -2147,6 +2282,8 @@ export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise
       await runImages();
     } else if (stage === "move") {
       await runMove();
+    } else if (stage === "colours") {
+      await runColours();
     } else if (stage === 1) {
       await closeAll(); // cards left over from an earlier run
       await js(`window.duet.setSettings({ maxLiveChats: 6, idleCloseMinutes: 30, allowBypass: false })`);

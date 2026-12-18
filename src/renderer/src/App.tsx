@@ -3,7 +3,8 @@ import { activeAlert, describeAlert, inDuetWorktree } from "../../shared/helpers
 import type { ChatView, MainEvent, MissingFolder, MoveResult, OpenRequest, OpenResult, ProfileId, ProjectFolderView } from "../../shared/ipc";
 import { ChatPane } from "./ChatPane";
 import { getDraft, pruneDrafts, saveDraftsNow, useDraftIds, type Draft } from "./drafts";
-import { ContextMenu, folderName, NewChatMenu, newChatOptions, sameFolderRequest, type MenuItem } from "./NewChat";
+import { FolderColorRow } from "./FolderColor";
+import { ContextMenu, folderName, NewChatMenu, newChatOptions, sameFolderRequest, type MenuItem, type MenuRow } from "./NewChat";
 import { Overview } from "./Overview";
 import { HistorySidebar, SettingsPanel } from "./Sidebar";
 import { initialState, paneChats, paneOf, reducer, saveSplit, type Action, type Pane } from "./store";
@@ -343,8 +344,17 @@ export function App() {
 
   const profileOf = (id: ProfileId) => state.profiles.find((p) => p.id === id)!;
 
+  // A colour for every tab in the chat's project folder (null: back to the default).
+  const pickColor = (c: ChatView, color: string | null) => {
+    setTabMenu(undefined);
+    window.duet
+      .setFolderColor(c.chatId, color)
+      .then((r) => !r.ok && setError(r.error))
+      .catch((err) => setError(messageOf(err)));
+  };
+
   // Right-click on a tab: another chat in its folder, on its own account first.
-  const tabMenuItems = (c: ChatView): MenuItem[] => [
+  const tabMenuItems = (c: ChatView): (MenuItem | MenuRow)[] => [
     ...[profileOf(c.profileId), ...state.profiles.filter((p) => p.id !== c.profileId)].map((p) => ({
       label: c.kind === "code" ? `New ${p.label} chat in ${folderName(c.cwd)}` : `New ${p.label} chat`,
       hint: c.kind === "code" ? c.cwd : "No project folder",
@@ -353,8 +363,19 @@ export function App() {
     })),
     ...(c.kind === "code"
       ? [
+          {
+            label: "Folder colour",
+            row: (
+              <FolderColorRow
+                project={c.project ?? folderName(c.cwd)}
+                current={c.folderColor}
+                auto={state.settings.autoFolderColors}
+                onPick={(color) => pickColor(c, color)}
+              />
+            ),
+          },
           { label: "Move chat to folder…", hint: "This chat carries on in another folder; other chats and files stay", onClick: () => setMoveEdit({ chatId: c.chatId }) },
-          { label: "Rename project folder…", hint: "Renames it on disk; chats and history follow", onClick: () => void editFolder("rename", c) },
+          { label: "Rename project folder…", hint: "Renames it on disk; chats, history and tab colour follow", onClick: () => void editFolder("rename", c) },
           { label: "Change project folder…", hint: "Point the project at another folder", onClick: () => void editFolder("change", c) },
         ]
       : []),
@@ -412,13 +433,16 @@ export function App() {
     >
           {chats.map((c) => {
             const p = profileOf(c.profileId);
+            const bypass = c.permissionMode === "bypassPermissions";
+            const color = c.folderColor?.color;
             const dropSide = tabDrag && tabDrag.over === c.chatId && tabDrag.id !== c.chatId ? (tabDrag.after ? "drop-after" : "drop-before") : "";
             return (
               <div
                 key={c.chatId}
                 data-chat-id={c.chatId}
-                className={`tab ${c.chatId === (side === "right" ? state.rightActiveChatId : state.activeChatId) ? "active" : ""} ${c.live ? "" : "asleep"} ${state.status[c.profileId]?.signedIn === false ? "signed-out" : ""} ${drafts.has(c.chatId) ? "has-draft" : ""} ${tabDrag?.id === c.chatId ? "dragging" : ""} ${dropSide}`}
-                style={{ "--accent": c.permissionMode === "bypassPermissions" ? "var(--red)" : p.accent } as React.CSSProperties}
+                className={`tab ${c.chatId === (side === "right" ? state.rightActiveChatId : state.activeChatId) ? "active" : ""} ${c.live ? "" : "asleep"} ${state.status[c.profileId]?.signedIn === false ? "signed-out" : ""} ${drafts.has(c.chatId) ? "has-draft" : ""} ${tabDrag?.id === c.chatId ? "dragging" : ""} ${dropSide} ${color ? "coloured" : ""} ${bypass ? "bypass" : ""}`}
+                // Its account's colour (red in bypass mode) for the dot; its project folder's, if it has one, for the tab.
+                style={{ "--accent": bypass ? "var(--red)" : p.accent, ...(color ? { "--folder": color } : {}) } as React.CSSProperties}
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData(TAB_DRAG, c.chatId);

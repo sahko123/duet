@@ -17,7 +17,8 @@ Command-line checks that run without the app. Run them from the project folder i
 13. `npm run file-owner` — which chat a new image belongs to when several are working (one in another's subfolder, two in one folder), no app or account.
 14. `npm run presets` — the preset block sent ahead of a message round-trips, and a conversation read back shows the preset beside your words, never in them (no app or account).
 15. `npm run mcp` — the MCP servers each account's chats see, and their status (no model call). `npm run mcp-elicit` — a fixture MCP server (`fixtures/elicit-server.mjs`) asks for a form; the answer must reach it.
-16. `npm run doctor` once more — the binary hash must be unchanged (no self-update).
+16. `npm run folder-colors` — tab colours per project folder (no app or account): a picked colour is kept across a restart, automatic colours differ from the open folders' and stay with their folder, colours follow a renamed folder, a damaged or hand-edited file can't break anything, prefs from an older Duet turn automatic colours off, and a worktree or subfolder shares its repo's colour.
+17. `npm run doctor` once more — the binary hash must be unchanged (no self-update).
 
 `common.ts` and `probe.ts` are shared helpers. Raw results land in `scripts/results/` and sessions run in `scripts/.scratch/` (both git-ignored).
 

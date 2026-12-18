@@ -252,6 +252,13 @@ export function SettingsPanel(props: { settings: Settings; onChange: (s: Setting
         </span>
       </label>
       <label className="row">
+        <input type="checkbox" checked={settings.autoFolderColors} onChange={(e) => void update({ autoFolderColors: e.target.checked })} />
+        <span>
+          Give each project folder's tabs a colour automatically
+          <div className="muted small-text">Each folder keeps the colour it gets. A colour you pick from a tab's right-click menu always wins.</div>
+        </span>
+      </label>
+      <label className="row">
         <span>Put idle chats to sleep after</span>
         <NumberSetting min={0} max={1440} value={settings.idleCloseMinutes} onCommit={(n) => void update({ idleCloseMinutes: n })} />
         <span className="muted">min (0 = never)</span>

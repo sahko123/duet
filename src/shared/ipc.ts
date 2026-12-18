@@ -205,6 +205,16 @@ export interface ChatView {
    * likely), which the chat may want to move to. Cleared by moving or by "Keep it here".
    */
   folderHint?: string;
+  /**
+   * A project chat's tab colour, shared by every chat in the same project folder: one picked for
+   * the folder (auto false), else its automatic one while that setting is on. None: the account's.
+   */
+  folderColor?: FolderColorView;
+}
+
+export interface FolderColorView {
+  color: string;
+  auto: boolean;
 }
 
 export interface Settings {
@@ -213,6 +223,8 @@ export interface Settings {
   maxLiveChats: number;
   /** Images a reply links from the web load into the chat (else they show as links). */
   remoteImages: boolean;
+  /** Each project folder's tabs get a colour of their own without one being picked. */
+  autoFolderColors: boolean;
 }
 
 export interface HistoryItem {
@@ -513,6 +525,12 @@ export interface DuetApi {
   /** Removes the Duet worktree a chat works in (after asking), closing its chats. Refuses if it has uncommitted changes. */
   removeWorktree(chatId: string): Promise<Result | null>;
   setSettings(patch: Partial<Settings>): Promise<Settings>;
+  /**
+   * Colours the tabs of every chat in this chat's project folder, kept for the folder across
+   * restarts and updates: a "#rrggbb" colour, "none" for no colour even while automatic colours
+   * are on, or null to go back to the default (automatic, or none).
+   */
+  setFolderColor(chatId: string, color: string | null): Promise<Result>;
   login(profileId: ProfileId): Promise<Result>;
   openExternal(url: string): Promise<Result>;
   /** What restoring a project chat's files to before this message would change (nothing is changed). */
@@ -569,7 +587,7 @@ export const INVOKE_CHANNELS = [
   "getState", "openChat", "activateChat", "loadTranscript", "send", "interrupt", "closeChat", "reorderChats", "contextDetail",
   "answerPermission", "setModel", "setEffort", "setPermissionMode", "setFastMode", "listCommands",
   "renameChat", "forkChat", "listHistory", "resumeHistory", "locateFolder", "projectFolder", "renameProjectFolder",
-  "changeProjectFolder", "moveChat", "dismissFolderHint", "removeWorktree", "setSettings", "login", "openExternal",
+  "changeProjectFolder", "moveChat", "dismissFolderHint", "removeWorktree", "setSettings", "setFolderColor", "login", "openExternal",
   "stageFiles", "stageData", "pickFiles", "openFile", "showInFolder", "copyImage", "saveImage", "loadImage", "copyText",
   "previewRewind", "rewind", "retry", "taskOutput", "stopTask", "searchHistory", "exportChat", "mcpStatus", "mcpAction", "artifactUrl", "saveArtifact",
   "installUpdate",

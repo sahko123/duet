@@ -10,6 +10,7 @@ import {
   type AttachmentView, type ImageRef, type LocalApi, type PermissionAnswer, type PresetUse, type ProfileId, type StageResult, type ProfileView, type QuestionChoice, type Result, type Settings,
 } from "../shared/ipc.js";
 import { withTimeout } from "../core/timeout.js";
+import { isHexColor } from "../shared/helpers.js";
 import type { Accounts } from "./accounts.js";
 import { IMAGE_EXTS, type Attachments } from "./attachments.js";
 import type { Artifacts } from "./artifacts.js";
@@ -19,6 +20,7 @@ import { RemoteImages } from "./remoteImages.js";
 import { Rewinder } from "./rewind.js";
 import { conversationMarkdown, HistorySearch } from "./historySearch.js";
 import type { UserContent } from "../core/inputQueue.js";
+import type { FolderColors } from "./folderColors.js";
 import { badFolderName, findMissing, isUnder, samePath, swapPrefix } from "./folders.js";
 import { refuse, type Projects } from "./projects.js";
 import type { Store } from "./store.js";
@@ -36,6 +38,7 @@ export interface IpcContext {
   chats: ChatRegistry;
   accounts: Accounts;
   projects: Projects;
+  folderColors: FolderColors;
   attachments: Attachments;
   artifacts: Artifacts;
   emit: (e: MainEvent) => void;
@@ -128,6 +131,7 @@ const ON_ERROR: { [K in Channel]?: (error: string) => Awaited<ReturnType<DuetApi
   setPermissionMode: fail,
   setFastMode: fail,
   renameChat: fail,
+  setFolderColor: fail,
   login: fail,
   openExternal: fail,
   listCommands: () => [],
@@ -183,7 +187,7 @@ export function createHandlers(c: IpcContext): Handlers {
   async function openRecord(profileId: ProfileId, cwd: string, opts: { resume?: string; title?: string; kind?: ChatKind } = {}): Promise<OpenResult> {
     await accounts.whenReady(profileId);
     const kind = opts.kind ?? projects.kindOf(profileId, cwd);
-    const project = kind === "code" ? await projects.name(cwd) : undefined;
+    const project = kind === "code" ? await projects.of(cwd) : undefined;
     try {
       return { chat: chats.view(chats.create(profileId, cwd, { ...opts, kind, project })) };
     } catch (err) {
@@ -686,14 +690,28 @@ export function createHandlers(c: IpcContext): Handlers {
       if (typeof p.remoteImages === "boolean") s.remoteImages = p.remoteImages;
       if (typeof p.idleCloseMinutes === "number" && p.idleCloseMinutes >= 0) s.idleCloseMinutes = Math.min(24 * 60, Math.round(p.idleCloseMinutes));
       if (typeof p.maxLiveChats === "number" && p.maxLiveChats >= 1) s.maxLiveChats = Math.min(20, Math.round(p.maxLiveChats));
+      if (typeof p.autoFolderColors === "boolean") s.autoFolderColors = p.autoFolderColors;
+      const recolor = s.autoFolderColors !== store.prefs.settings.autoFolderColors;
       store.prefs.settings = s;
       sessions.setAllowBypass(s.allowBypass);
       // Applied before saving, so a failed write can't leave chats in bypass that was just turned off.
       if (!s.allowBypass) await chats.leaveBypass();
       chats.applyCap();
       c.emit({ type: "settings", settings: s });
+      if (recolor) chats.recolor();
       store.savePrefs();
       return s;
+    },
+
+    async setFolderColor(chatId, color) {
+      const rec = chats.get(chatId);
+      if (!rec || rec.kind !== "code") return fail("Only project chats have a folder to colour.");
+      if (color !== null && color !== "none" && !isHexColor(color)) return fail("bad request");
+      // A chat opened a moment ago may not know its project folder yet.
+      if (!rec.home) chats.setProject(rec, await projects.of(rec.cwd));
+      c.folderColors.pick(rec.home!, color);
+      chats.recolor(rec.home);
+      return OK;
     },
 
     async login(profileId) {

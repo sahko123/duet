@@ -8,6 +8,8 @@ import { basename, dirname, join, parse, resolve } from "node:path";
 
 /** Case-insensitive, separator-agnostic, no trailing separator. */
 const key = (p: string) => resolve(p).replace(/[\\/]+$/, "").toLowerCase();
+/** A folder as a map key: two spellings of the same folder give the same key. */
+export const pathKey = key;
 
 export const samePath = (a: string, b: string) => key(a) === key(b);
 
