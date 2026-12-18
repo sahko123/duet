@@ -5,7 +5,7 @@ import type { ChatKind, ContextView, Defaults, Mode, ProfileId, Settings } from 
 
 // The app's own small state in its userData folder. No secrets, no Claude config paths.
 
-export const DEFAULT_SETTINGS: Settings = { allowBypass: false, idleCloseMinutes: 30, maxLiveChats: 6, remoteImages: true };
+export const DEFAULT_SETTINGS: Settings = { allowBypass: false, idleCloseMinutes: 30, maxLiveChats: 6, remoteImages: true, autoFolderColors: false };
 
 const SAVE_DEBOUNCE_MS = 500;
 const SAVE_RETRY_MS = 5_000;
@@ -20,6 +20,8 @@ export interface SavedChat {
   profileId: ProfileId;
   kind?: ChatKind; // missing in chats saved before plain chats existed: those are code chats
   project?: string;
+  /** The folder whose colour the tab shows (see ChatRecord.home); missing in chats saved before tab colours. */
+  home?: string;
   sessionId?: string;
   cwd: string;
   title: string;
@@ -41,7 +43,7 @@ export interface SavedChat {
  * A missing file gives the fallback. A file that can't be parsed does too, but is first copied
  * aside (<name>.corrupt-<time>), because the next save would overwrite it.
  */
-function readJson(path: string, fallback: unknown): unknown {
+export function readJson(path: string, fallback: unknown): unknown {
   if (!existsSync(path)) return fallback;
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -57,7 +59,7 @@ function readJson(path: string, fallback: unknown): unknown {
   }
 }
 
-const writeJson = (path: string, data: unknown) => writeFileAtomicSync(path, JSON.stringify(data, null, 2));
+export const writeJson = (path: string, data: unknown) => writeFileAtomicSync(path, JSON.stringify(data, null, 2));
 
 const num = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) && v >= min ? Math.min(max, Math.round(v)) : fallback;
@@ -70,6 +72,7 @@ function cleanSettings(raw: unknown): Settings {
     idleCloseMinutes: num(s.idleCloseMinutes, 0, 24 * 60, DEFAULT_SETTINGS.idleCloseMinutes),
     maxLiveChats: num(s.maxLiveChats, 1, 20, DEFAULT_SETTINGS.maxLiveChats),
     remoteImages: s.remoteImages !== false,
+    autoFolderColors: s.autoFolderColors === true, // missing in prefs saved before tab colours: off
   };
 }
 

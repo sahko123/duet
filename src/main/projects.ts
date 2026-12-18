@@ -6,14 +6,20 @@ import { stripWorktreeSuffix } from "../shared/helpers.js";
 import type { ChatKind, MissingFolder, MoveResult, ProfileId } from "../shared/ipc.js";
 import { isBusy, type ChatRecord, type ChatRegistry } from "./chats.js";
 import { findMissing, isUnder, moveHistory, moveSession, protectedFolder, renameFolder, samePath, swapPrefix, withHome } from "./folders.js";
-import { gitRoot, repairWorktrees, repoName } from "./worktree.js";
+import { gitRoot, repairWorktrees, repoOf } from "./worktree.js";
 
 export const refuse = (error: string): MoveResult => ({ ok: false, error });
 const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** A project folder's name, and its home: the folder its tabs' colour belongs to. */
+export interface ProjectOf {
+  name: string;
+  home: string;
+}
+
 /** Project names, plain-chat folders, and moving a project's folder with its chats and history. */
 export class Projects {
-  private readonly names = new Map<string, Promise<string>>();
+  private readonly found = new Map<string, Promise<ProjectOf>>();
   private moving: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -24,6 +30,8 @@ export class Projects {
       chatsRoot: string;
       /** A profile's defaultCwd moved. */
       profilesChanged: () => void;
+      /** Folder `from` is now `to`: what Duet keeps for folders (their tab colours) goes along. */
+      folderMoved: (from: string, to: string) => void;
     },
   ) {}
 
@@ -38,13 +46,28 @@ export class Projects {
     return samePath(cwd, join(this.d.chatsRoot, id)) ? "chat" : "code";
   }
 
-  /** The git repo's name for a folder (its worktrees count as the repo), else the folder's own name. */
-  name(cwd: string): Promise<string> {
+  /**
+   * The project a folder is in: its git repo, whose worktrees count as the repo (the main checkout
+   * is home), else the folder itself.
+   */
+  of(cwd: string): Promise<ProjectOf> {
     const key = cwd.toLowerCase();
-    if (!this.names.has(key)) {
-      this.names.set(key, repoName(cwd).then((name) => name ?? stripWorktreeSuffix(basename(cwd))));
+    if (!this.found.has(key)) {
+      this.found.set(
+        key,
+        repoOf(cwd).then((repo) => ({
+          name: repo?.name ?? stripWorktreeSuffix(basename(cwd)),
+          // A repo around the whole home folder (dotfiles) isn't the project.
+          home: repo && !protectedFolder(repo.home) ? repo.home : resolve(cwd),
+        })),
+      );
     }
-    return this.names.get(key)!;
+    return this.found.get(key)!;
+  }
+
+  /** The git repo's name for a folder (its worktrees count as the repo), else the folder's own name. */
+  async name(cwd: string): Promise<string> {
+    return (await this.of(cwd)).name;
   }
 
   missingFolder(path: string): MissingFolder {
@@ -89,6 +112,7 @@ export class Projects {
         if (renameOnDisk) await renameFolder(from, to);
         let sessions = 0;
         for (const p of profiles.all()) sessions += await moveHistory(p.configDir, from, to);
+        this.d.folderMoved(from, to); // first, so the chats moving next show their colour, not a new one
         chats.moveFolder(from, to);
 
         let profilesMoved = false;
@@ -101,9 +125,9 @@ export class Projects {
         if (profilesMoved) this.d.profilesChanged();
 
         await repairWorktrees(to);
-        // Project names come from folder names (a worktree's from its repo's), so work them all out again.
-        this.names.clear();
-        await Promise.all(chats.all().filter((r) => r.kind === "code").map(async (r) => chats.setProject(r, await this.name(r.cwd))));
+        // Project names and homes come from folders (a worktree's from its repo's), so work them all out again.
+        this.found.clear();
+        await Promise.all(chats.all().filter((r) => r.kind === "code").map(async (r) => chats.setProject(r, await this.of(r.cwd))));
         return { ok: true, from, to, chats: affected.length, sessions };
       } finally {
         chats.thaw(from);
@@ -135,7 +159,7 @@ export class Projects {
       try {
         chats.sleep(rec); // its process works in the old folder and writes the history that's moving
         const moved = rec.sessionId ? await moveSession(profiles.get(rec.profileId).configDir, rec.sessionId, from, to) : false;
-        chats.relocate(rec, to, await this.name(to));
+        chats.relocate(rec, to, await this.of(to));
         return { ok: true, from, to, chats: 1, sessions: moved ? 1 : 0 };
       } finally {
         chats.thaw(from);

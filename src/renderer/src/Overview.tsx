@@ -20,10 +20,13 @@ const STATE_LABELS: Record<ChatView["state"], string> = {
 const Card = memo(function Card(props: { chat: ChatView; profile: ProfileView; signedOut: boolean; preview: string; activity?: string; onOpen: (id: string) => void }) {
   const { chat, profile, preview, signedOut } = props;
   const pending = chat.pending[0];
+  const bypass = chat.permissionMode === "bypassPermissions";
+  // As on its tab: the project folder's colour on the strip, unless it's in bypass mode.
+  const strip = bypass ? undefined : chat.folderColor?.color;
   return (
     <div
       className={`card state-${chat.state}`}
-      style={{ "--accent": chat.permissionMode === "bypassPermissions" ? "var(--red)" : profile.accent } as React.CSSProperties}
+      style={{ "--accent": bypass ? "var(--red)" : profile.accent, ...(strip ? { "--strip": strip } : {}) } as React.CSSProperties}
       onClick={() => props.onOpen(chat.chatId)}
       role="button"
     >

@@ -146,7 +146,7 @@ export const initialState: State = {
   status: {},
   models: {},
   usage: {},
-  settings: { allowBypass: false, idleCloseMinutes: 30, maxLiveChats: 6, remoteImages: true },
+  settings: { allowBypass: false, idleCloseMinutes: 30, maxLiveChats: 6, remoteImages: true, autoFolderColors: false },
   chats: [],
   logs: {},
   activity: {},

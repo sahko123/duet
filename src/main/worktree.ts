@@ -36,19 +36,21 @@ export async function addWorktree(cwd: string): Promise<string> {
 }
 
 /**
- * The project's name for a folder in a git repo: the main checkout's folder name, even from one
- * of its worktrees (whose own folders keep the name the repo had when they were made).
+ * The project a folder in a git repo belongs to: the main checkout (`home`), even from one of its
+ * worktrees, and its folder name (a worktree's own folder keeps the name the repo had when it was made).
  */
-export async function repoName(cwd: string): Promise<string | undefined> {
+export async function repoOf(cwd: string): Promise<{ name: string; home: string } | undefined> {
   const root = await gitRoot(cwd);
   if (!root) return undefined;
   try {
     const common = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    if (basename(common).toLowerCase() === ".git") return basename(dirname(common));
+    if (basename(common).toLowerCase() === ".git") return { name: basename(dirname(common)), home: resolve(dirname(common)) };
   } catch {
-    // older git: fall back to the folder's own name
+    // older git: go by the folder's own name
   }
-  return stripWorktreeSuffix(basename(root));
+  const name = stripWorktreeSuffix(basename(root));
+  // One of Duet's worktrees sits next to its repo as <repo>.duet-<id>.
+  return { name, home: inDuetWorktree(root) ? join(dirname(resolve(root)), name) : resolve(root) };
 }
 
 /** Drops git's records of worktrees whose folders are gone. Best effort. */

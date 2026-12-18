@@ -64,8 +64,14 @@ export interface MenuItem {
   onClick: () => void;
 }
 
+/** A row of its own in a menu rather than an item (the tab menu's colours), keyed by its label. */
+export interface MenuRow {
+  label: string;
+  row: React.ReactNode;
+}
+
 /** A right-click menu at the pointer, kept inside the window. */
-export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void; className?: string }) {
+export function ContextMenu(props: { x: number; y: number; items: (MenuItem | MenuRow)[]; onClose: () => void; className?: string }) {
   const { x, y, items, onClose } = props;
   const menu = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -82,20 +88,26 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
   useDismiss(true, inside, onClose, moves);
   return createPortal(
     <div ref={menu} className={`new-chat-menu context-menu ${props.className ?? ""}`} role="menu" style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it) => (
-        <button
-          key={it.label}
-          role="menuitem"
-          style={it.accent ? ({ "--accent": it.accent } as React.CSSProperties) : undefined}
-          onClick={() => {
-            onClose();
-            it.onClick();
-          }}
-        >
-          <span>{it.label}</span>
-          {it.hint && <span className="muted small-text">{it.hint}</span>}
-        </button>
-      ))}
+      {items.map((it) =>
+        "row" in it ? (
+          <div key={it.label} className="menu-row">
+            {it.row}
+          </div>
+        ) : (
+          <button
+            key={it.label}
+            role="menuitem"
+            style={it.accent ? ({ "--accent": it.accent } as React.CSSProperties) : undefined}
+            onClick={() => {
+              onClose();
+              it.onClick();
+            }}
+          >
+            <span>{it.label}</span>
+            {it.hint && <span className="muted small-text">{it.hint}</span>}
+          </button>
+        ),
+      )}
     </div>,
     document.body,
   );
