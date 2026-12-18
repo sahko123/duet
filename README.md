@@ -16,7 +16,7 @@ For a single user with multiple accounts. It isn't for combining the token usage
 
 Run the newest `Duet Setup <version>.exe` from [Releases](https://github.com/sahko123/duet/releases) (or `dist\` after a local build): per-user, no admin rights. The installer is unsigned, so Windows SmartScreen may ask you to confirm.
 
-**Updates** come by themselves after that. Duet checks this repo's releases when it starts and every 4 hours, downloads a newer version in the background, then shows a banner: **Restart to update** installs it now, or it installs silently the next time you quit. Versions before 0.2.4 have no updater, so install 0.2.4 or later by hand once on each PC.
+**Updates** come by themselves after that. Duet checks this repo's releases when it starts and every 4 hours, downloads a newer version in the background, then shows a banner: **Restart to update** installs it now, or it installs silently the next time you quit. To look straight after a release, use **Settings → Check for updates**, which shows the version you're on and what the check found. Versions before 0.2.4 have no updater, so install 0.2.4 or later by hand once on each PC.
 
 On first run Duet copies its profile template to `%APPDATA%\Duet\profiles.json`; edit that file to set your two accounts' emails (the template has placeholders), folders, colours or default model, effort and mode. Use **Sign in** in the top bar to log each account in.
 

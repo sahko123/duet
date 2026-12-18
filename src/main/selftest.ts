@@ -32,7 +32,7 @@ export interface TestHooks {
 
 export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise<void> {
   const stageEnv = process.env.DUET_SELFTEST_STAGE;
-  const stage = stageEnv === "exit" || stageEnv === "checks" || stageEnv === "logout" || stageEnv === "chats" || stageEnv === "thinking" || stageEnv === "newchat" || stageEnv === "input" || stageEnv === "files" || stageEnv === "render" || stageEnv === "rewind" || stageEnv === "activity" || stageEnv === "search" || stageEnv === "mcp" || stageEnv === "artifacts" || stageEnv === "split" || stageEnv === "images" || stageEnv === "move" || stageEnv === "colours" ? stageEnv : stageEnv === "2" ? 2 : 1;
+  const stage = stageEnv === "exit" || stageEnv === "checks" || stageEnv === "logout" || stageEnv === "chats" || stageEnv === "thinking" || stageEnv === "newchat" || stageEnv === "input" || stageEnv === "files" || stageEnv === "render" || stageEnv === "rewind" || stageEnv === "activity" || stageEnv === "search" || stageEnv === "mcp" || stageEnv === "artifacts" || stageEnv === "split" || stageEnv === "images" || stageEnv === "move" || stageEnv === "colours" || stageEnv === "updates" ? stageEnv : stageEnv === "2" ? 2 : 1;
   const out = join(app.getAppPath(), ".selftest", "results");
   mkdirSync(out, { recursive: true });
   const log: string[] = [];
@@ -2244,8 +2244,26 @@ export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise
     }
   }
 
+  // Settings' version and Check for updates. A dev run never updates, so its check says so; the
+  // installed app's is the same call, answered from GitHub's releases. No account is needed.
+  async function runUpdates() {
+    const version = (JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { version: string }).version;
+    const settingsButton = `document.querySelector('button[aria-label="Settings"]')`;
+    const status = `document.querySelector('.update-row [role="status"]')?.textContent`;
+    await click(settingsButton);
+    await waitFor(`settings show Duet ${version}`, `[...document.querySelectorAll('.update-row span')].some(s => s.textContent === 'Duet ${version}')`, 5_000);
+    await check("nothing to say before checking", `!document.querySelector('.update-row [role="status"]')`);
+    await click(`[...document.querySelectorAll('.update-row button')].find(b => b.textContent === 'Check for updates')`);
+    await waitFor("a dev run's check says only the installed app updates", `${status} === 'Only the installed app updates itself.'`, 10_000);
+    await check("the button can be pressed again", `![...document.querySelectorAll('.update-row button')].find(b => b.textContent === 'Check for updates').disabled`);
+    await shot("updates");
+    await click(settingsButton);
+    say("PASS updates");
+  }
+
   try {
-    if (stage === "colours") await waitFor("the second account signed in", `!![...document.querySelectorAll('.account-email')].at(-1)?.textContent.includes('@')`);
+    if (stage === "updates") await waitFor("the window is up", `!!document.querySelector('button[aria-label="Settings"]')`);
+    else if (stage === "colours") await waitFor("the second account signed in", `!![...document.querySelectorAll('.account-email')].at(-1)?.textContent.includes('@')`);
     else await waitFor("both accounts signed in", `(() => { const e = [...document.querySelectorAll('.account-email')]; return e.length === 2 && e.every(x => x.textContent.includes('@')); })()`);
 
     if (stage === "exit") {
@@ -2284,6 +2302,8 @@ export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise
       await runMove();
     } else if (stage === "colours") {
       await runColours();
+    } else if (stage === "updates") {
+      await runUpdates();
     } else if (stage === 1) {
       await closeAll(); // cards left over from an earlier run
       await js(`window.duet.setSettings({ maxLiveChats: 6, idleCloseMinutes: 30, allowBypass: false })`);

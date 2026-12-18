@@ -406,8 +406,21 @@ export type MainEvent =
   /** A newer Duet has been downloaded and installs on restart (or next quit). */
   | { type: "updateReady"; version: string };
 
+/** What Settings' "Check for updates" found. */
+export type UpdateCheck =
+  /** A copy that doesn't update itself: a dev or test run. */
+  | { state: "off" }
+  | { state: "latest"; version: string }
+  /** A newer version found; it downloads in the background, then the banner offers it. */
+  | { state: "downloading"; version: string }
+  /** Downloaded, waiting for Restart to update (or the next quit). */
+  | { state: "ready"; version: string }
+  | { state: "error"; error: string };
+
 export interface AppSnapshot {
   appName: string;
+  /** This copy's version, e.g. "0.2.5". */
+  appVersion: string;
   profiles: ProfileView[];
   status: ProfileStatusView[];
   models: Partial<Record<ProfileId, ModelOption[]>>;
@@ -562,6 +575,8 @@ export interface DuetApi {
   copyText(text: string): Promise<Result>;
   /** Stops the chats, installs the downloaded update and starts the new version. */
   installUpdate(): Promise<Result>;
+  /** Checks GitHub for a newer Duet now; a newer one starts downloading. */
+  checkForUpdates(): Promise<UpdateCheck>;
   onEvent(listener: (event: MainEvent) => void): () => void;
   /** The path of a dropped or pasted file, or "" when it has none (e.g. a screenshot). */
   pathForFile(file: File): string;
@@ -590,7 +605,7 @@ export const INVOKE_CHANNELS = [
   "changeProjectFolder", "moveChat", "dismissFolderHint", "removeWorktree", "setSettings", "setFolderColor", "login", "openExternal",
   "stageFiles", "stageData", "pickFiles", "openFile", "showInFolder", "copyImage", "saveImage", "loadImage", "copyText",
   "previewRewind", "rewind", "retry", "taskOutput", "stopTask", "searchHistory", "exportChat", "mcpStatus", "mcpAction", "artifactUrl", "saveArtifact",
-  "installUpdate",
+  "installUpdate", "checkForUpdates",
 ] as const satisfies readonly Exclude<keyof DuetApi, LocalApi>[];
 
 export const EVENT_CHANNEL = "duet:event";

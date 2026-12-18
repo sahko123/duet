@@ -213,6 +213,7 @@ registerIpc(
       void quit().then(() => updater.install());
       return true;
     },
+    checkForUpdates: () => updater.checkNow(),
   }),
   () => win,
 );

@@ -1,6 +1,6 @@
 {
   "name": "duet",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "description": "Personal dual-account desktop client over the Claude Agent SDK",
   "type": "module",
