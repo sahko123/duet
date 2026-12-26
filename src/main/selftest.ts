@@ -1049,7 +1049,8 @@ export async function runSelfTest(win: BrowserWindow, hooks: TestHooks): Promise
     // ---- Subagent ----
     before = await js<number>(results);
     let sawLive = false;
-    await sendText("Use the Agent tool to start a general-purpose subagent that uses Glob to count the files in the current folder. Then reply with the count.");
+    // In the foreground, so the box is Done when the turn ends (a call without run_in_background now runs in the background).
+    await sendText("Use the Agent tool, with run_in_background set to false, to start a general-purpose subagent that uses Glob to count the files in the current folder. Then reply with the count.");
     await allowUntilDone("subagent turn", before, async () => {
       sawLive ||= await js<boolean>(`!!document.querySelector('.subagent.status-running')`);
     });
