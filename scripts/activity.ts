@@ -43,6 +43,7 @@ const sub: Record<string, number> = {};
 const tasks: string[] = [];
 let bgTask: string | undefined;
 let outputFile: string | undefined;
+let agentStart: Extract<SDKMessage, { type: "system"; subtype: "task_started" }> | undefined;
 const watch = (m: SDKMessage) => {
   if (m.type === "assistant") {
     for (const b of m.message.content) if (b.type === "tool_use") (m.parent_tool_use_id ? null : tools.push(`${b.name} ${short(b.input).slice(0, 220)}`));
@@ -53,6 +54,7 @@ const watch = (m: SDKMessage) => {
     tasks.push(`${m.subtype} ${short(m).slice(0, 400)}`);
     if (m.subtype === "background_tasks_changed" && m.tasks.length) bgTask = m.tasks.find((t) => t.task_type.includes("bash"))?.task_id ?? bgTask;
     if (m.subtype === "task_notification") outputFile = m.output_file;
+    if (m.subtype === "task_started" && m.task_type === "local_agent") agentStart = m;
   }
 };
 
@@ -63,11 +65,15 @@ info(`tools: ${tools.join("\n          ")}`);
 check(tools.some((t) => /^(TodoWrite|TaskCreate|TaskUpdate)/.test(t)), "a task list tool was used");
 tools.length = 0;
 
-input.push("Use the Agent tool to start a general-purpose subagent that uses Glob to count the files in the current folder. Then reply with the count.");
+// Since Claude Code 2.1.3xx an Agent call without run_in_background runs in the background, and a
+// background subagent streams no messages of its own (only task_* events). Ask for the foreground
+// so this keeps checking that path; the card under the call needs task_started's tool_use_id either way.
+input.push("Use the Agent tool, with run_in_background set to false, to start a general-purpose subagent that uses Glob to count the files in the current folder. Then reply with the count.");
 await until((m) => m.type === "result", 180_000, watch);
 info(`tools: ${tools.join("\n          ")}`);
 info(`subagent messages by type: ${JSON.stringify(sub)}`);
 check(Object.keys(sub).length > 0, "subagent messages arrive with parent_tool_use_id");
+check(!!agentStart?.tool_use_id, "the subagent's task_started names its Agent call", `task_started: ${short(agentStart)}`);
 tools.length = 0;
 
 input.push("Run this Bash command with run_in_background set to true, then immediately reply: started\nfor i in $(seq 1 30); do echo tick $i; sleep 1; done");
